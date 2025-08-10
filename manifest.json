@@ -1,0 +1,22 @@
+{
+    "name": "IntelliNotes",
+    "short_name": "IntelliNotes",
+    "start_url": "./index.html",
+    "display": "standalone",
+    "background_color": "#0f1724",
+    "theme_color": "#7dd3fc",
+    "description": "Scientific notes app with inline calculations & symbols.",
+    "icons": [
+      {
+        "src": "icons/icon-192.png",
+        "sizes": "192x192",
+        "type": "image/png"
+      },
+      {
+        "src": "icons/icon-512.png",
+        "sizes": "512x512",
+        "type": "image/png"
+      }
+    ]
+  }
+  

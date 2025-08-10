@@ -1,0 +1,578 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>IntelliNotes — Scientific Notes (Symbols + Emojis)</title>
+<style>
+  :root{
+    --bg:#0f1724; --card:#0b1220; --muted:#9aa4b2; --accent:#7dd3fc; --text:#e6eef6;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0;font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,Arial;
+    background:var(--bg);color:var(--text);transition:background .25s,color .25s;
+  }
+
+  .wrap{display:grid;grid-template-columns:1fr 360px;gap:18px;padding:18px;height:100vh}
+  @media(max-width:820px){ .wrap{grid-template-columns:1fr;height:auto;padding-bottom:120px} }
+
+  .card{background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));border-radius:12px;padding:12px;box-shadow:0 12px 40px rgba(0,0,0,0.5)}
+  .toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  .tool-btn{display:inline-flex;align-items:center;justify-content:center;padding:8px 10px;border-radius:8px;border:1px solid rgba(255,255,255,0.06);background:transparent;color:var(--muted);cursor:pointer;font-size:15px}
+  .tool-btn.primary{background:linear-gradient(90deg,var(--accent),#60a5fa);color:#022;border:none}
+  .editor{min-height:calc(100vh - 220px);background:rgba(255,255,255,0.01);padding:12px;border-radius:8px;outline:none;white-space:pre-wrap;overflow:auto}
+  @media(max-width:820px){ .editor{min-height:320px} }
+
+  h3{margin:0 0 8px 0}
+  .results{font-size:14px;line-height:1.4}
+  .row{display:flex;justify-content:space-between;padding:6px 8px;border-radius:6px}
+  .muted{color:var(--muted)}
+  .muted-sm{font-size:13px;color:var(--muted)}
+  .highlight{color:var(--accent);font-weight:600}
+
+  /* settings panel */
+  .settings-panel{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%) scale(.98);width:320px;background:var(--card);padding:14px;border-radius:12px;z-index:1200;box-shadow:0 12px 40px rgba(0,0,0,0.6);opacity:0;pointer-events:none;transition:all .22s}
+  .settings-panel.active{opacity:1;pointer-events:auto;transform:translate(-50%,-50%) scale(1)}
+  .settings-panel label{display:block;margin:8px 0 6px;color:var(--muted);font-size:13px}
+  .settings-panel select{width:100%;padding:8px;border-radius:8px;border:1px solid rgba(255,255,255,0.06);background:transparent;color:var(--text)}
+
+  /* symbols overlay (modal on desktop, sheet on phone) */
+  .symbols-overlay{position:fixed;left:0;right:0;top:0;bottom:0;z-index:1100;display:none;align-items:flex-end;justify-content:center;padding:12px}
+  .symbols-overlay.open{display:flex}
+  .symbols-panel{width:min(720px,98%);max-height:72vh;background:var(--card);border-radius:12px;padding:12px;box-shadow:0 18px 60px rgba(0,0,0,0.7);display:flex;flex-direction:column;gap:8px;overflow:hidden}
+  @media (max-width:820px){ .symbols-panel{width:100%;border-radius:12px 12px 0 0;max-height:58vh} }
+  .sheet-handle{width:36px;height:6px;background:rgba(255,255,255,0.06);border-radius:100px;margin:6px auto;display:none}
+
+  .top-tabs{display:flex;gap:8px}
+  .top-tab{flex:1;padding:8px;border-radius:8px;border:1px solid rgba(255,255,255,0.04);text-align:center;color:var(--muted);cursor:pointer}
+  .top-tab.active{background:var(--accent);color:#022;border:none;font-weight:700}
+
+  .category-tabs{display:flex;gap:6px;overflow:auto;padding-bottom:6px}
+  .cat{padding:6px 10px;border-radius:8px;border:1px solid rgba(255,255,255,0.04);cursor:pointer;color:var(--muted)}
+  .cat.active{background:var(--accent);color:#022;border:none}
+
+  .symbols-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(44px,1fr));gap:8px;overflow:auto;padding:6px}
+  .symbol{display:flex;align-items:center;justify-content:center;padding:10px;border-radius:8px;background:rgba(255,255,255,0.03);cursor:pointer;font-size:18px;user-select:none}
+  .symbol.small{font-size:15px;padding:8px}
+  .symbol:active{transform:scale(.98)}
+
+  .ai-toast{position:fixed;right:18px;bottom:18px;background:rgba(0,0,0,0.6);color:#fff;padding:10px 14px;border-radius:10px;z-index:1300;opacity:0;transform:translateY(12px);transition:.28s}
+  .ai-toast.show{opacity:1;transform:translateY(0)}
+</style>
+</head>
+<body>
+
+<div class="wrap">
+  <div class="card">
+    <div class="toolbar">
+      <button id="loadSample" class="tool-btn" title="Load sample">📄</button>
+      <button id="clear" class="tool-btn" title="Clear">🗑</button>
+      <button id="save" class="tool-btn primary" title="Save">💾</button>
+      <button id="export" class="tool-btn" title="Export">⬇</button>
+
+      <div style="margin-left:auto;display:flex;gap:8px">
+        <button id="symbolsBtn" class="tool-btn" title="Symbols">🔣</button>
+        <button id="settingsBtn" class="tool-btn" title="Settings">⚙</button>
+      </div>
+    </div>
+
+    <div id="editor" class="editor" contenteditable="true" spellcheck="false" aria-label="Note editor"></div>
+
+    <div style="margin-top:12px;display:flex;gap:8px;align-items:center;justify-content:space-between">
+      <div class="muted-sm">Live parsed & computed values appear on the right. Saved to localStorage.</div>
+      <div class="muted-sm">Auto-updates as you type</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>Computed Results</h3>
+    <div id="results" class="results muted">No computations yet — start typing.</div>
+    <div style="margin-top:8px" class="muted-sm">Numbers auto-detected & summed from the note</div>
+  </div>
+</div>
+
+<!-- Symbols overlay -->
+<div id="symbolsOverlay" class="symbols-overlay" aria-hidden="true">
+  <div class="symbols-panel" role="dialog" aria-modal="true" aria-label="Symbols & Emojis">
+    <div class="sheet-handle" id="sheetHandle"></div>
+
+    <div class="top-tabs" style="gap:10px">
+      <div class="top-tab active" data-top="symbols">Symbols</div>
+      <div class="top-tab" data-top="emojis">Emojis</div>
+    </div>
+
+    <!-- Categories (only visible when Symbols top-tab is active) -->
+    <div id="categoryRow" style="margin-top:6px">
+      <div class="category-tabs" id="categoryTabs">
+        <div class="cat active" data-cat="basic">Basic</div>
+        <div class="cat" data-cat="greek">Greek</div>
+        <div class="cat" data-cat="ops">Operators</div>
+        <div class="cat" data-cat="chem">Chemistry</div>
+      </div>
+    </div>
+
+    <div id="symbolsGrid" class="symbols-grid" aria-live="polite"></div>
+
+    <div style="display:flex;justify-content:flex-end;margin-top:6px">
+      <button id="closeSymbols" class="tool-btn">Close</button>
+    </div>
+  </div>
+</div>
+
+<!-- Settings panel -->
+<div id="settingsPanel" class="settings-panel" aria-hidden="true">
+  <h3>Settings</h3>
+  <label for="themeSelect">Theme</label>
+  <select id="themeSelect" aria-label="Theme select">
+    <option value="dark">Dark</option>
+    <option value="light">Light</option>
+    <option value="amoled">AMOLED</option>
+    <option value="sepia">Sepia</option>
+  </select>
+
+  <label for="modeSelect">Mode</label>
+  <select id="modeSelect" aria-label="Mode select">
+    <option value="basic">Basic</option>
+    <option value="scientific">Scientific</option>
+    <option value="chemistry">Chemistry</option>
+    <option value="latex">LaTeX</option>
+  </select>
+
+  <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:8px">
+    <button id="closeSettings" class="tool-btn">Close</button>
+  </div>
+</div>
+
+<div id="aiToast" class="ai-toast" role="status" aria-live="polite"></div>
+
+<!-- math.js -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mathjs/11.8.0/math.min.js"></script>
+<script>
+/* -------------------------
+   Elements & constants
+   ------------------------- */
+const STORAGE_KEY = 'intellinotes:v1';
+const THEME_KEY = 'intellinotes:theme';
+const MODE_KEY = 'intellinotes:mode';
+
+const editor = document.getElementById('editor');
+const results = document.getElementById('results');
+const saveBtn = document.getElementById('save');
+const clearBtn = document.getElementById('clear');
+const loadSampleBtn = document.getElementById('loadSample');
+const exportBtn = document.getElementById('export');
+const settingsBtn = document.getElementById('settingsBtn');
+const settingsPanel = document.getElementById('settingsPanel');
+const themeSelect = document.getElementById('themeSelect');
+const modeSelect = document.getElementById('modeSelect');
+const closeSettings = document.getElementById('closeSettings');
+
+const symbolsBtn = document.getElementById('symbolsBtn');
+const symbolsOverlay = document.getElementById('symbolsOverlay');
+const symbolsPanel = document.querySelector('.symbols-panel');
+const symbolsGrid = document.getElementById('symbolsGrid');
+const categoryTabs = document.getElementById('categoryTabs');
+const topTabs = document.querySelectorAll('.top-tab');
+const categoryRow = document.getElementById('categoryRow');
+const closeSymbols = document.getElementById('closeSymbols');
+const sheetHandle = document.getElementById('sheetHandle');
+const aiToast = document.getElementById('aiToast');
+
+/* -------------------------
+   Symbol & emoji sets
+   ------------------------- */
+const SYMBOL_SETS = {
+  basic: ['+','-','×','÷','·','√','π','∞','°','%','^','·'],
+  greek: ['α','β','γ','δ','ε','θ','λ','μ','σ','Σ','Ω','φ','ψ','κ','η'],
+  ops: ['∑','∆','∂','∫','∇','→','←','↔','↑','↓','≡','∝','∴','∵','|'],
+  chem: ['H₂O','CO₂','Na⁺','Cl⁻','SO₄²⁻','CH₄','NH₃','H₂','O₂','Mg²⁺','Fe³⁺','pH','mol','M','→']
+};
+
+const COMMON_EMOJIS = [
+  '😀','😁','😂','🤣','😊','😍','😎','🤔','😢','😭','😡','👍','👎','👏','🙏','❤️','💔','🔥','✨','🎉',
+  '✅','❌','🙌','😴','🤝','🤩','🤯','🤤','🫡','🙃','😇','🤗','🤝','😉','😅','😆','🤤','🤝','😬'
+];
+
+/* -------------------------
+   Selection helpers (save/restore caret)
+   ------------------------- */
+let savedRange = null;
+function saveSelection(){
+  try {
+    const sel = window.getSelection();
+    if (sel.rangeCount > 0) savedRange = sel.getRangeAt(0).cloneRange();
+  } catch(e){}
+}
+function restoreSelection(){
+  try {
+    const sel = window.getSelection();
+    sel.removeAllRanges();
+    if (savedRange) sel.addRange(savedRange);
+  } catch(e){}
+}
+
+/* keep selection when user clicks around */
+editor.addEventListener('keyup', saveSelection);
+editor.addEventListener('mouseup', saveSelection);
+editor.addEventListener('focus', saveSelection);
+document.addEventListener('selectionchange', ()=>{
+  const sel = window.getSelection();
+  if (!sel.rangeCount) return;
+  const r = sel.getRangeAt(0);
+  if (editor.contains(r.startContainer)) savedRange = r.cloneRange();
+});
+
+/* -------------------------
+   Symbols UI logic
+   ------------------------- */
+function openSymbols(){
+  // mobile: show handle
+  if (window.matchMedia('(max-width:820px)').matches) sheetHandle.style.display = 'block';
+  else sheetHandle.style.display = 'none';
+
+  symbolsOverlay.classList.add('open');
+  symbolsOverlay.setAttribute('aria-hidden','false');
+  // default: show Symbols -> basic
+  selectTopTab('symbols');
+  selectCategory('basic');
+  showToast('Symbols panel opened — tap to insert.');
+}
+function closeSymbolsPanel(){
+  symbolsOverlay.classList.remove('open');
+  symbolsOverlay.setAttribute('aria-hidden','true');
+  showToast('');
+}
+
+/* populate symbols grid with chosen category or emojis */
+function populateSymbolsCategory(catKey){
+  symbolsGrid.innerHTML = '';
+  const arr = SYMBOL_SETS[catKey] || [];
+  arr.forEach(s=>{
+    const el = document.createElement('div');
+    el.className = 'symbol';
+    el.textContent = s;
+    el.title = s;
+    el.addEventListener('click', ()=> {
+      insertSymbolAtCursor(s);
+      if (window.matchMedia('(max-width:820px)').matches) closeSymbolsPanel();
+      editor.focus();
+      render();
+    });
+    symbolsGrid.appendChild(el);
+  });
+}
+function populateEmojis(){
+  symbolsGrid.innerHTML = '';
+  COMMON_EMOJIS.forEach(e=>{
+    const el = document.createElement('div');
+    el.className = 'symbol';
+    el.textContent = e;
+    el.title = e;
+    el.addEventListener('click', ()=> {
+      insertSymbolAtCursor(e);
+      if (window.matchMedia('(max-width:820px)').matches) closeSymbolsPanel();
+      editor.focus();
+    });
+    symbolsGrid.appendChild(el);
+  });
+}
+
+/* top tab selector */
+function selectTopTab(key){
+  topTabs.forEach(t => t.classList.toggle('active', t.dataset.top === key));
+  if (key === 'symbols'){ categoryRow.style.display = 'block'; populateSymbolsCategory(getActiveCategory()); }
+  else { categoryRow.style.display = 'none'; populateEmojis(); }
+}
+
+/* category selector */
+function getActiveCategory(){
+  const c = Array.from(categoryTabs.children).find(ch => ch.classList.contains('active'));
+  return c ? c.dataset.cat : 'basic';
+}
+function selectCategory(cat){
+  Array.from(categoryTabs.children).forEach(ch => ch.classList.toggle('active', ch.dataset.cat === cat));
+  populateSymbolsCategory(cat);
+}
+
+/* events: top tabs */
+topTabs.forEach(t => t.addEventListener('click', ()=> selectTopTab(t.dataset.top)));
+categoryTabs.addEventListener('click', (e)=>{
+  const ch = e.target.closest('.cat'); if (!ch) return;
+  selectCategory(ch.dataset.cat);
+});
+
+/* open/close events */
+symbolsBtn.addEventListener('click', ()=>{
+  saveSelection();
+  openSymbols();
+});
+closeSymbols.addEventListener('click', closeSymbolsPanel);
+symbolsOverlay.addEventListener('click', (e)=> { if (e.target === symbolsOverlay) closeSymbolsPanel(); });
+document.addEventListener('keydown', (e)=> { if (e.key === 'Escape'){ closeSymbolsPanel(); settingsPanel.classList.remove('active'); } });
+
+/* -------------------------
+   Insert at caret
+   ------------------------- */
+function insertSymbolAtCursor(symbol){
+  // restore previous selection
+  restoreSelection();
+  const sel = window.getSelection();
+  if (!sel.rangeCount) {
+    // append at end
+    editor.focus();
+    const node = document.createTextNode(symbol);
+    editor.appendChild(node);
+    const r = document.createRange();
+    r.setStartAfter(node); r.setEndAfter(node);
+    sel.removeAllRanges(); sel.addRange(r);
+    saveSelection();
+    return;
+  }
+  const range = sel.getRangeAt(0);
+  // ensure insertion inside editor
+  if (!editor.contains(range.startContainer)) { editor.focus(); saveSelection(); }
+  const tn = document.createTextNode(symbol);
+  range.deleteContents();
+  range.insertNode(tn);
+  // move caret after inserted node
+  range.setStartAfter(tn); range.collapse(true);
+  sel.removeAllRanges(); sel.addRange(range);
+  saveSelection();
+}
+
+/* -------------------------
+   Theme & settings
+   ------------------------- */
+function applyTheme(theme){
+  if (theme === 'light') {
+    document.documentElement.style.setProperty('--bg','#f6f7fb');
+    document.documentElement.style.setProperty('--card','#ffffff');
+    document.documentElement.style.setProperty('--text','#111827');
+    document.documentElement.style.setProperty('--muted','#6b7280');
+    document.documentElement.style.setProperty('--accent','#06b6d4');
+  } else if (theme === 'amoled') {
+    document.documentElement.style.setProperty('--bg','#000000');
+    document.documentElement.style.setProperty('--card','#0a0a0a');
+    document.documentElement.style.setProperty('--text','#ffffff');
+    document.documentElement.style.setProperty('--muted','#9ca3af');
+    document.documentElement.style.setProperty('--accent','#60a5fa');
+  } else if (theme === 'sepia') {
+    document.documentElement.style.setProperty('--bg','#fbf6ed');
+    document.documentElement.style.setProperty('--card','#efe2c7');
+    document.documentElement.style.setProperty('--text','#5b4636');
+    document.documentElement.style.setProperty('--muted','#7a5f43');
+    document.documentElement.style.setProperty('--accent','#ca8a04');
+  } else {
+    document.documentElement.style.setProperty('--bg','#0f1724');
+    document.documentElement.style.setProperty('--card','#0b1220');
+    document.documentElement.style.setProperty('--text','#e6eef6');
+    document.documentElement.style.setProperty('--muted','#9aa4b2');
+    document.documentElement.style.setProperty('--accent','#7dd3fc');
+  }
+  localStorage.setItem(THEME_KEY, theme);
+  showToast(`Switched to ${theme} theme — nice choice.`);
+}
+settingsBtn.addEventListener('click', ()=> { settingsPanel.classList.add('active'); settingsPanel.setAttribute('aria-hidden','false'); });
+closeSettings.addEventListener('click', ()=> { settingsPanel.classList.remove('active'); settingsPanel.setAttribute('aria-hidden','true'); });
+themeSelect.addEventListener('change', e => applyTheme(e.target.value));
+modeSelect.addEventListener('change', e => { localStorage.setItem(MODE_KEY, e.target.value); showToast(`Mode set to ${e.target.value}`); });
+
+const savedTheme = localStorage.getItem(THEME_KEY) || 'dark';
+applyTheme(savedTheme);
+themeSelect.value = savedTheme;
+const savedMode = localStorage.getItem(MODE_KEY) || 'scientific';
+modeSelect.value = savedMode;
+
+/* -------------------------
+   Tiny AI toast
+   ------------------------- */
+let toastTimer = null;
+function showToast(msg, ttl = 2200){
+  if (!msg) { aiToast.classList.remove('show'); aiToast.textContent=''; return; }
+  aiToast.textContent = msg; aiToast.classList.add('show');
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(()=> aiToast.classList.remove('show'), ttl);
+}
+
+/* -------------------------
+   Math normalization & compute
+   ------------------------- */
+function normalizeMathSymbols(str){
+  return String(str)
+    .replace(/×/g, '*')
+    .replace(/÷/g, '/')
+    .replace(/·/g, '*')
+    .replace(/π/g, 'pi')
+    .replace(/∞/g, 'Infinity')
+    .replace(/√\s*\(/g, 'sqrt(')
+    .replace(/√\s*([0-9.]+)/g, (m, n) => `sqrt(${n})`)
+    .replace(/²/g, '^2')
+    .replace(/³/g, '^3')
+    .replace(/(?<![A-Za-z0-9_])°/g, '* (pi/180)') // treat ° as degrees where used with numbers - rough handling
+    ;
+}
+
+/* get plain text lines */
+function getLines(){ return editor.innerText.replace(/\r/g,'').split('\n'); }
+
+/* compute lines, uses normalization before evaluating */
+function computeFromLines(lines){
+  const scope = {};
+  const computedLines = [];
+  const detectedNumbers = [];
+
+  for (let rawLine of lines){
+    const line = String(rawLine).trim();
+    if (!line){ computedLines.push(null); continue; }
+
+    const normalized = normalizeMathSymbols(line);
+
+    // explicit formula: = expression
+    const inlineMatch = normalized.match(/^\=\s*(.+)$/);
+    if (inlineMatch){
+      try {
+        const val = math.evaluate(inlineMatch[1], scope);
+        computedLines.push({type:'expr', expr:inlineMatch[1], value:val});
+        continue;
+      } catch (e) {
+        computedLines.push({type:'expr', expr:inlineMatch[1], error:e.toString()});
+        continue;
+      }
+    }
+
+    // assignment: var = expression
+    const assign = normalized.match(/^([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.+)$/);
+    if (assign){
+      const name = assign[1];
+      const expr = assign[2];
+      try {
+        const val = math.evaluate(expr, scope);
+        scope[name] = val;
+        computedLines.push({type:'assign', name, expr, value:val});
+        continue;
+      } catch (e) {
+        computedLines.push({type:'assign', name, expr, error:e.toString()});
+        continue;
+      }
+    }
+
+    // inline math inside text (best-effort)
+    const inlineExpr = normalized.match(/([0-9A-Za-zpi\.\s()+\-*\/^]+[+\-*/^()]\s*[0-9A-Za-zpi\.\s()+\-*\/^]+)/);
+    if (inlineExpr){
+      try {
+        const val = math.evaluate(inlineExpr[0], scope);
+        computedLines.push({type:'inline', expr:inlineExpr[0], value:val, text:line});
+        continue;
+      } catch (e) {
+        computedLines.push({type:'inline', expr:inlineExpr[0], error:e.toString(), text:line});
+        continue;
+      }
+    }
+
+    // numbers for auto-sum
+    const nums = Array.from(normalized.matchAll(/([+-]?\d+(?:\.\d+)?)/g)).map(m => Number(m[1]));
+    if (nums.length){
+      nums.forEach(n => detectedNumbers.push(n));
+      computedLines.push({type:'numbers', numbers: nums, text: line});
+      continue;
+    }
+
+    computedLines.push({type:'text', text: line});
+  }
+
+  const totalSum = detectedNumbers.length ? detectedNumbers.reduce((a,b)=>a+b,0) : null;
+  return { scope, computedLines, detectedNumbers, totalSum };
+}
+
+/* render results in sidebar */
+function render(){
+  const lines = getLines();
+  const {scope, computedLines, detectedNumbers, totalSum} = computeFromLines(lines);
+  const parts = [];
+
+  const varNames = Object.keys(scope);
+  if (varNames.length){
+    parts.push('<div class="muted-sm">Variables</div>');
+    varNames.forEach(n=> parts.push(`<div class="row"><div>${escapeHtml(n)}</div><div class="highlight">${escapeHtml(formatValue(scope[n]))}</div></div>`));
+  }
+
+  const exprLines = computedLines.filter(l=> l && (l.type==='expr' || l.type==='assign' || l.type==='inline' || l.type==='numbers'));
+  if (exprLines.length){
+    parts.push('<div style="height:10px"></div>');
+    parts.push('<div class="muted-sm">Line computations</div>');
+    exprLines.forEach(l=>{
+      if (l.type === 'assign'){
+        if (l.error) parts.push(`<div class="row"><div>${escapeHtml(l.name+' = '+l.expr)}</div><div class="muted-sm">err</div></div>`);
+        else parts.push(`<div class="row"><div>${escapeHtml(l.name+' = '+l.expr)}</div><div class="highlight">${escapeHtml(formatValue(l.value))}</div></div>`);
+      } else if (l.type === 'expr' || l.type === 'inline'){
+        if (l.error) parts.push(`<div class="row"><div>${escapeHtml(l.expr)}</div><div class="muted-sm">err</div></div>`);
+        else parts.push(`<div class="row"><div>${escapeHtml(l.expr)}</div><div class="highlight">${escapeHtml(formatValue(l.value))}</div></div>`);
+      } else if (l.type === 'numbers'){
+        parts.push(`<div class="row"><div>${escapeHtml(l.text)}</div><div class="highlight">${l.numbers.join(', ')}</div></div>`);
+      }
+    });
+  }
+
+  if (totalSum !== null){
+    parts.push('<div style="height:10px"></div>');
+    parts.push(`<div class="row" style="background:rgba(125,211,252,0.06)"><div>Total (auto-detected numbers)</div><div class="highlight">${escapeHtml(formatValue(totalSum))}</div></div>`);
+  }
+
+  if (!parts.length) parts.push('<div class="muted-sm">No calculations detected yet.</div>');
+  results.innerHTML = parts.join('\n');
+}
+
+function escapeHtml(s){ return String(s).replace(/[&<>"']/g,c=>({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]||c)); }
+function formatValue(v){ if (typeof v === 'number') return Number(v.toPrecision(12)).toString(); try { return JSON.stringify(v) } catch(e){ return String(v) } }
+
+/* -------------------------
+   Save / load / export / sample
+   ------------------------- */
+function saveNote(){ localStorage.setItem(STORAGE_KEY, editor.innerText); saveBtn.textContent='✅'; setTimeout(()=> saveBtn.textContent='💾',800); showToast('Saved'); }
+function loadNote(){ const val = localStorage.getItem(STORAGE_KEY); if (val) editor.innerText = val; render(); }
+function clearNote(){ if (confirm('Clear note?')){ editor.innerText=''; render(); localStorage.removeItem(STORAGE_KEY); showToast('Cleared'); } }
+function exportText(){ const blob = new Blob([editor.innerText],{type:'text/plain'}); const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download='intellinote.txt'; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url); }
+function loadSample(){
+  const sample = `Shopping list
+Apples 200
+Milk 150
+Bread 80
+
+= 2 + 3 × 4
+= √(25)
+= π × 5²
+
+Physics example
+mass = 5
+acceleration = 9.81
+Force = mass × acceleration
+
+Chemistry example
+H2O mass = 18
+CO2 mass = 44
+
+Use the 🔣 button to insert symbols or emojis.
+`;
+  editor.innerText = sample; render();
+}
+
+/* -------------------------
+   Wiring events
+   ------------------------- */
+editor.addEventListener('input', ()=> { saveSelection(); if (window._renderTimer) clearTimeout(window._renderTimer); window._renderTimer = setTimeout(()=> render(), 220); });
+saveBtn.addEventListener('click', saveNote);
+loadSampleBtn.addEventListener('click', loadSample);
+clearBtn.addEventListener('click', clearNote);
+exportBtn.addEventListener('click', exportText);
+settingsBtn.addEventListener('click', ()=> { settingsPanel.classList.add('active'); settingsPanel.setAttribute('aria-hidden','false'); });
+closeSettings.addEventListener('click', ()=> { settingsPanel.classList.remove('active'); settingsPanel.setAttribute('aria-hidden','true'); });
+
+/* init */
+(function init(){
+  loadNote();
+  editor.setAttribute('tabindex',0);
+})();
+</script>
+</body>
+</html>
